@@ -1,0 +1,137 @@
+name: Set accent color
+
+# 設定ページ（src/settings.html）で選んだアクセント色をサイト全体に固定する。
+# Actions の画面の「Run workflow」から色を入れて実行すると、memo.config.json の branding.accent・accent_light を
+# 書き換えてコミット・push し、続けて Deploy MEMO を呼んで全ページを作り直して公開する（サーバーなしで「設定を保存する」代わり）。
+# 実行できるのはリポジトリに書き込み権限がある人だけ。
+# images にチェックがあれば（既定）、アイコン・OGP 画像も同じ色で作り直す（branding/render.py。ブラウザとフォントを入れるので数分かかる）。
+on:
+  workflow_dispatch:
+    inputs:
+      accent:
+        description: "ダークモードのアクセント色（#rgb か #rrggbb。例: #3ddc97）"
+        required: true
+        type: string
+      accent_light:
+        description: "ライトモードのアクセント色（空なら accent から自動で決める）"
+        required: false
+        default: ""
+        type: string
+      images:
+        description: "アイコン・OGP 画像も同じ色で作り直す（数分かかる）"
+        required: false
+        default: true
+        type: boolean
+
+# 既定は読み取りだけ。書き込み（push）するのは commit ジョブだけにする
+permissions:
+  contents: read
+
+# 同じ色の変更が 2 つ同時に動かないようにする（デプロイは Deploy MEMO 側のグループで 1 本ずつ動く。
+# 呼び出し先と同じグループ名にすると、お互いを待って止まるので別の名前にする）
+concurrency:
+  group: set-accent-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 色を書いた設定と画像を作る。外から入れるパッケージ（playwright・Pillow・chromium）はここでだけ動かし、
+  # このジョブには書き込みの権限も認証情報も持たせない（パッケージが乗っ取られても push できないように）
+  render:
+    # デフォルトブランチから実行したときだけ（別のブランチを選んで実行しても書き換えない）
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-26.04 # apt のフォント名と playwright の対応をそろえるため版を固定する
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      # 画像を作り直すときだけ: render.py に必要なもの（版は branding/requirements.txt で固定）とフォントを入れる
+      - name: Install image tools
+        if: inputs.images
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core
+          pip install -q -r branding/requirements.txt
+          python3 -m playwright install --with-deps chromium
+
+      - name: Set accent and render images
+        # 入力はシェルに直接埋め込まず、環境変数で渡す（値に記号が入っても安全に扱うため）。
+        # 色の書き方が正しくなければ memo.py accent がどこが違うかを示して止まる（何もコミットしない）。
+        env:
+          ACCENT: ${{ inputs.accent }}
+          ACCENT_LIGHT: ${{ inputs.accent_light }}
+          IMAGES: ${{ inputs.images }}
+        run: |
+          python3 scripts/memo.py accent "$ACCENT" "$ACCENT_LIGHT"
+          if [ "$IMAGES" = "true" ]; then
+            python3 branding/render.py   # og.png が変わると、デプロイの build が og:image の ?v= を更新する
+          fi
+          mkdir -p "${RUNNER_TEMP}/out/src"
+          cp memo.config.json "${RUNNER_TEMP}/out/"
+          cp -r src/assets "${RUNNER_TEMP}/out/src/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: accent
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+
+  # 作った設定と画像をコミットして push する。外のパッケージは入れない
+  commit:
+    needs: render
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: accent
+          path: ${{ runner.temp }}/out
+
+      - name: Commit and push
+        # push が別の push と競合したら、最新を取り込んで、作った設定と画像を置き直してやり直す（最大 3 回）
+        env:
+          ACCENT: ${{ inputs.accent }}
+          ACCENT_LIGHT: ${{ inputs.accent_light }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="${GITHUB_REF_NAME}"
+          out="${RUNNER_TEMP}/out"
+          for attempt in 1 2 3; do
+            cp "${out}/memo.config.json" memo.config.json
+            cp -r "${out}/src/assets/." src/assets/
+            if [ -z "$(git status --porcelain -- memo.config.json src/assets)" ]; then
+              echo "すでにこの色です（デプロイだけやり直す）"
+              exit 0
+            fi
+            git add memo.config.json src/assets
+            git commit -q -m "Set accent color: ${ACCENT}${ACCENT_LIGHT:+ / ${ACCENT_LIGHT}}"
+            if git push origin "HEAD:${branch}"; then
+              echo "### アクセント色を変更しました（${ACCENT}${ACCENT_LIGHT:+ / ${ACCENT_LIGHT}}）" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::warning::push が拒否されました（別の push と競合）。最新を取り込んでやり直します（${attempt}/3）"
+            git fetch -q origin "${branch}"
+            git reset -q --hard "origin/${branch}"
+          done
+          echo "::error::3 回試しても push できませんでした。もう一度実行してください"
+          exit 1
+
+  deploy:
+    # 色を書き換えたコミットで全ページを作り直して公開する
+    needs: commit
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
