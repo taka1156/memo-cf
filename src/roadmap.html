@@ -228,12 +228,8 @@ const { esc, loadJSON } = MemoSite;
 // 書いたメモは file だけにする（タイトルは memos.json から取る。理由・優先度・alt は書き終えたら消す）。
 // 未着手のテーマは title・prio・note を書く。alt は別名でも済みにしたいときのファイル名。
 const ROADMAP = [
-  // 例: サンプルのメモ 2 本と、これから書く予定のテーマ。自分のテーマに書き換える
-  { id: 'basics', name: 'はじめに', note: '分野ごとに 1 つ。書いたメモは file だけ、予定のテーマは title・prio・note も書く', items: [
-    { file: 'sample.html' },
-    { file: 'sample-plain.html' },
-    { file: 'next-topic.html', title: '次に書くテーマ（例）', prio: 'high',
-      note: 'このファイル名でメモを作って公開すると、自動でチェックが付く', alt: ['next-topic-alt.html'] },
+  // 項目は memo-roadmap スキルで決める（「ロードマップを作って」）。いまは分野の枠だけ
+  { id: 'cloudflare', name: 'Cloudflare', items: [
   ]},
 ];
 
