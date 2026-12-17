@@ -228,12 +228,62 @@ const { esc, loadJSON } = MemoSite;
 // 書いたメモは file だけにする（タイトルは memos.json から取る。理由・優先度・alt は書き終えたら消す）。
 // 未着手のテーマは title・prio・note を書く。alt は別名でも済みにしたいときのファイル名。
 const ROADMAP = [
-  // 例: サンプルのメモ 2 本と、これから書く予定のテーマ。自分のテーマに書き換える
-  { id: 'basics', name: 'はじめに', note: '分野ごとに 1 つ。書いたメモは file だけ、予定のテーマは title・prio・note も書く', items: [
-    { file: 'sample.html' },
-    { file: 'sample-plain.html' },
-    { file: 'next-topic.html', title: '次に書くテーマ（例）', prio: 'high',
-      note: 'このファイル名でメモを作って公開すると、自動でチェックが付く', alt: ['next-topic-alt.html'] },
+  { id: 'network', name: 'ネットワーク', note: 'Cloudflare の土台。ほかの分野はこの上に乗る', items: [
+    { file: 'cloudflare-overview.html' },
+    { file: 'cf-dns.html', title: 'DNS（権威 DNS・プロキシ済みと DNS のみ）', prio: 'high', note: 'どのサービスも DNS の設定から始まる' },
+    { file: 'cf-ssl-tls.html', title: 'SSL/TLS の暗号化モードと証明書', prio: 'high', note: 'Flexible・Full・Full (strict) の違いでつまずきやすい' },
+    { file: 'cf-cache.html', title: 'CDN キャッシュとキャッシュルール', prio: 'high', note: '何がいつキャッシュされるか' },
+    { file: 'cf-load-balancing.html', title: 'Load Balancing', prio: 'mid', note: 'オリジンの冗長化とヘルスチェック' },
+    { file: 'cf-rules.html', title: 'Rules（リダイレクト・書き換え・ヘッダー変更）', prio: 'mid', note: 'Workers を使わずにできること' },
+    { file: 'cf-spectrum-magic.html', title: 'Spectrum と Magic Transit', prio: 'low', note: 'HTTP 以外・ネットワーク単位の保護' },
+  ]},
+  { id: 'compute', name: 'コンピューティング', items: [
+    { file: 'cf-workers.html', title: 'Workers の仕組み（V8 isolate・バインディング）', prio: 'high', note: 'ストレージ・AI の分野の前提' },
+    { file: 'cf-wrangler.html', title: 'Wrangler と開発・デプロイの流れ', prio: 'high', note: 'Workers を動かすまでの手順' },
+    { file: 'cf-pages.html', title: 'Pages と Workers の静的アセット', prio: 'mid', note: '静的サイトの置き場の選び方' },
+    { file: 'cf-durable-objects.html', title: 'Durable Objects', prio: 'mid', note: '状態を持つ処理と強い一貫性' },
+    { file: 'cf-workflows.html', title: 'Workflows と Cron Triggers', prio: 'mid', note: '長い処理・定期実行' },
+    { file: 'cf-containers.html', title: 'Containers', prio: 'low', note: 'Workers に載らない処理の置き場' },
+  ]},
+  { id: 'storage', name: 'ストレージ・データベース', items: [
+    { file: 'cf-storage-compare.html', title: 'ストレージの選び方（KV・D1・R2・Durable Objects）', prio: 'high', note: '分野の入口。どれを使うかの比較' },
+    { file: 'cf-kv.html', title: 'Workers KV', prio: 'mid', note: '結果整合の Key-Value' },
+    { file: 'cf-d1.html', title: 'D1', prio: 'mid', note: 'SQLite ベースの DB' },
+    { file: 'cf-r2.html', title: 'R2', prio: 'mid', note: 'S3 互換のオブジェクトストレージ' },
+    { file: 'cf-queues.html', title: 'Queues', prio: 'mid', note: '非同期処理とリトライ' },
+    { file: 'cf-hyperdrive.html', title: 'Hyperdrive', prio: 'low', note: '既存の DB にエッジからつなぐ' },
+  ]},
+  { id: 'ai', name: 'AI', items: [
+    { file: 'cf-workers-ai.html', title: 'Workers AI', prio: 'high', note: 'エッジでモデルを動かす。分野の入口' },
+    { file: 'cf-ai-gateway.html', title: 'AI Gateway', prio: 'mid', note: '外部の AI API の前に置くプロキシ' },
+    { file: 'cf-vectorize.html', title: 'Vectorize と AI Search', prio: 'mid', note: 'ベクトル検索と RAG' },
+    { file: 'cf-agents.html', title: 'Agents SDK と MCP サーバー', prio: 'mid', note: 'Durable Objects の上で動くエージェント' },
+    { file: 'cf-browser-rendering.html', title: 'Browser Rendering', prio: 'low', note: 'ヘッドレスブラウザを Workers から使う' },
+  ]},
+  { id: 'security', name: 'セキュリティ', items: [
+    { file: 'cf-waf.html', title: 'WAF（マネージドルールとカスタムルール）', prio: 'high', note: '分野の入口。リクエストを止める仕組み' },
+    { file: 'cf-ddos.html', title: 'DDoS 防御', prio: 'mid', note: 'L3/4 と L7 の違い' },
+    { file: 'cf-bot-management.html', title: 'Bot 対策と Turnstile', prio: 'mid', note: 'ボットの判定と CAPTCHA の代わり' },
+    { file: 'cf-rate-limiting.html', title: 'レート制限', prio: 'mid', note: 'WAF のルールとの関係' },
+    { file: 'cf-api-shield.html', title: 'API Shield', prio: 'low', note: 'API のスキーマ検証と mTLS' },
+  ]},
+  { id: 'zero-trust', name: 'ゼロトラスト', items: [
+    { file: 'cf-zero-trust-overview.html', title: 'Cloudflare One とゼロトラストの全体像', prio: 'high', note: '分野の入口' },
+    { file: 'cf-tunnel.html', title: 'Cloudflare Tunnel', prio: 'high', note: 'ポートを開けずに公開する' },
+    { file: 'cf-access.html', title: 'Access', prio: 'high', note: 'アプリの前に認証を置く' },
+    { file: 'cf-gateway-warp.html', title: 'Gateway と WARP', prio: 'mid', note: '端末からの通信を検査する' },
+    { file: 'cf-casb-dlp.html', title: 'CASB と DLP', prio: 'low', note: 'SaaS とデータの持ち出し対策' },
+  ]},
+  { id: 'media', name: 'メディア', items: [
+    { file: 'cf-images.html', title: 'Images', prio: 'mid', note: '画像の変換と配信' },
+    { file: 'cf-stream.html', title: 'Stream', prio: 'low', note: '動画の配信' },
+    { file: 'cf-realtime.html', title: 'Realtime', prio: 'low', note: 'WebRTC の SFU とリアルタイム通信' },
+  ]},
+  { id: 'ops', name: '運用・観測', items: [
+    { file: 'cf-analytics-logs.html', title: 'Analytics と Logpush', prio: 'mid', note: 'トラフィックの見方とログの取り出し' },
+    { file: 'cf-workers-observability.html', title: 'Workers のログとトレース', prio: 'mid', note: 'Workers の不具合を追う' },
+    { file: 'cf-terraform.html', title: 'Terraform で Cloudflare を管理する', prio: 'mid', note: '設定をコードにする' },
+    { file: 'cf-account-api-tokens.html', title: 'アカウント・権限と API トークン', prio: 'low', note: 'チームでの運用と自動化の前提' },
   ]},
 ];
 

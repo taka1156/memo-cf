@@ -1,16 +1,16 @@
 {
-  "site_name": "MemoKit",
-  "description": "Claude に作ってもらった解説ページの置き場",
-  "llms_description": "Claude に作ってもらった解説ページの集まり。各リンク先は本文を Markdown にしたもので、元のページへの URL も含む。",
-  "repository": "repo/sample",
+  "site_name": "CF MEMO",
+  "description": "Cloudflare のサービスと仕組みを図解した解説ページの置き場",
+  "llms_description": "Claude に作ってもらった Cloudflare の解説ページ（図解つき HTML）の集まり。Workers・ストレージ・ネットワーク・セキュリティなどのサービスと仕組みを扱う。各リンク先は本文を Markdown にしたもので、元のページへの URL も含む。",
+  "repository": "taka1156/memo-cf",
   "branch": "master",
   "utc_offset_hours": 9,
-  "quiz": true,
-  "roadmap": false,
-  "strict_parts": false,
+  "quiz": false,
+  "roadmap": true,
+  "strict_parts": true,
   "branding": {
-    "accent": "#00d4ff",
-    "accent_light": "#0077b6",
+    "tagline": "見てわかる、Cloudflare の解説ノート",
+    "accent": "#f38020",
     "theme": "dark"
   }
 }

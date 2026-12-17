@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cloudflare の全体像</title>
+<meta name="description" content="DNS からエッジ、ルールとセキュリティ、Workers、キャッシュ、オリジンまで、リクエストが Cloudflare をどう通るかを 1 枚の図で整理。">
+<meta name="memo:tags" content="ネットワーク">
+<meta name="memo:date" content="2026-12-17">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1c2230;
+  --fg-2: #5a6376;
+  --line: #dde1e8;
+  --accent: #0077b6; /* 実際の色は memo.config.json の branding で決まり、memo:head が上書きする */
+  --chip: #eceff4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a0e14;
+    --surface: #111823;
+    --fg: #cdd9e5;
+    --fg-2: #7d8b9d;
+    --line: #1e2d3d;
+    --accent: #00d4ff;
+    --chip: #18222f;
+  }
+}
+/* 共通部品（ざっくり言うと・よくある誤解・番号付きの手順・表やリストの中のリンク）と
+   解説用の色（--c-ok・--c-ng・--c-warn・--c-hl）は assets/memo-parts.css にある（build・preview が読み込む）。
+   ここで書き直さない。ページ独自の色分けが要るときは、意味ごとの --c-名前 を :root に足し、凡例やラベルを付ける。
+   アクセント色（--accent）は h1・h2 の左線・段落のリンク・ボタンやタブの操作状態にだけ使う */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.7;
+  padding: 40px 16px 72px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.subtitle { color: var(--fg-2); font-size: 0.85rem; margin: 4px 0 28px; }
+h2 {
+  font-size: 1.1rem;
+  margin: 36px 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--accent);
+}
+p { margin: 8px 0; }
+a { color: var(--accent); }
+code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(0.85em, 0.68rem);  /* 小さい文字の中でも 10px を下回らない */
+  background: var(--chip);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+pre {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+
+
+/* リクエストの流れ（縦の図。SP でも PC でも縦に並ぶので矢印の向きは変わらない） */
+.flow { margin: 8px 0 4px; }
+.flow .row { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 12px; align-items: center; }
+.flow .stage { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.flow .stage b { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.92rem; }
+.flow .stage span { display: block; color: var(--fg-2); font-size: 0.82rem; line-height: 1.6; }
+.flow .exit { border: 1px dashed var(--fg-2); border-radius: 8px; padding: 6px 10px; font-size: 0.8rem; line-height: 1.5; }
+.flow .down { width: calc(100% - 15rem - 12px); text-align: center; color: var(--fg-2); font-size: 0.9rem; line-height: 1.6; }
+.flow .legend { margin-top: 12px; }
+.flow .legend i { background: transparent; border: 1px dashed var(--fg-2); border-radius: 3px; }
+@media (max-width: 600px) {
+  .flow .row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .flow .exit { margin-left: 16px; }
+  .flow .down { width: 100%; }
+}
+
+/* 2 本の接続（PC は横並び、SP は縦並び。記号だけを差し替える） */
+.conn { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: center; text-align: center; }
+.conn .node { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px; font-weight: 700; }
+.conn .node span { display: block; font-weight: 400; color: var(--fg-2); font-size: 0.78rem; }
+.conn .link { font-size: 0.78rem; color: var(--fg-2); line-height: 1.4; }
+.conn .link::before { content: '\21C4'; display: block; font-size: 1.2rem; color: var(--fg); }
+@media (max-width: 600px) {
+  .conn { grid-template-columns: 1fr; }
+  .conn .link::before { content: '\21C5'; }
+}
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.table-wrap th, .table-wrap td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+.table-wrap th { color: var(--fg-2); font-weight: 700; }
+.table-wrap tbody th { width: 28%; }
+
+footer#memo-backlink {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+footer#memo-backlink a {
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--fg-2);
+  font: 600 12px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-decoration: none;
+}
+footer#memo-backlink a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Cloudflare の全体像</h1>
+  <p class="subtitle">リクエストが DNS からオリジンまでどこを通るか。ほかのメモはこの図のどこかの話</p>
+
+  <div class="card summary">
+    <strong>ざっくり言うと</strong>
+    <ul>
+      <li>Cloudflare はサイトの前に立つリバースプロキシで、訪問者は近くの Cloudflare のデータセンターにつながる</li>
+      <li>リクエストはルールとセキュリティ、Workers、キャッシュの順に通り、途中で応答が返らなければオリジンへ届く</li>
+      <li>流れに乗るのは DNS レコードが「プロキシ済み」のときだけで、「DNS のみ」ならオリジンへ直行する</li>
+    </ul>
+  </div>
+
+  <h2 id="reverse-proxy">リバースプロキシとエッジ</h2>
+  <p>リバースプロキシ (reverse proxy) は、サーバーの手前でリクエストを受け取り、代わりにサーバーへ取り次ぐ中継役。Cloudflare を使うと、訪問者はオリジン（自分のサーバー）ではなく Cloudflare のネットワークにつながり、Cloudflare がオリジンへ取り次ぐ。</p>
+  <p>Cloudflare のデータセンターは世界中の都市にあり、まとめてエッジ (edge) と呼ばれる。どのデータセンターも同じ IP アドレスを受け持つエニーキャスト (anycast) という方式なので、訪問者のリクエストはネットワーク上で近い（処理に余裕のある）データセンターに届く。1 か所が落ちても、近くの別の拠点に届く。</p>
+
+  <h2 id="flow">リクエストの流れ</h2>
+  <p>プロキシしているホスト名へのリクエストは、上から下へ次の段を通る。各段で応答を返して終わることもあり、最後まで返らなかったものだけがオリジンに届く。</p>
+  <div class="flow">
+    <div class="row">
+      <div class="stage"><b>1. DNS</b><span>ホスト名を引くと、プロキシ済みのレコードは Cloudflare のエニーキャスト IP を返す。オリジンの IP は返さない</span></div>
+      <div class="exit">&#8618; DNS のみのレコードなら、オリジンの IP が返り、ここから先の段を通らずにオリジンへ直接つながる</div>
+    </div>
+    <div class="down">&darr;</div>
+    <div class="row">
+      <div class="stage"><b>2. エッジに着く</b><span>近いデータセンターがリクエストを受ける。ネットワーク層の攻撃に使われる通信はここで落とし、TLS を終端する（暗号を解いて中身を見られるようにする）</span></div>
+      <div class="exit">&#8617; 攻撃と判断した通信はここで捨てる</div>
+    </div>
+    <div class="down">&darr;</div>
+    <div class="row">
+      <div class="stage"><b>3. ルールとセキュリティ</b><span>Rules（リダイレクト・URL の書き換え・ヘッダーの変更など）と、HTTP の DDoS 防御・WAF・レート制限・Bot 対策が、決まった順番（フェーズ）で評価される</span></div>
+      <div class="exit">&#8617; ブロック・チャレンジ・リダイレクトのルールに当たると、ここで応答して終わる</div>
+    </div>
+    <div class="down">&darr;</div>
+    <div class="row">
+      <div class="stage"><b>4. Workers</b><span>ホスト名・パスに Worker が割り当ててあれば、キャッシュを見る前に Worker が動く。Worker の中で <code>fetch()</code> を呼ぶと、キャッシュ以降へ進む（Worker の手前に置く Workers Caching を有効にすると、先にそのキャッシュを見て、ヒットすれば Worker は動かない）</span></div>
+      <div class="exit">&#8617; Worker が自分で応答を作れば、ここで返す</div>
+    </div>
+    <div class="down">&darr;</div>
+    <div class="row">
+      <div class="stage"><b>5. キャッシュ</b><span>そのデータセンターのキャッシュに応答があればそれを使う。標準でキャッシュするのは画像・CSS・JS などの拡張子で、HTML と JSON はしない</span></div>
+      <div class="exit">&#8617; キャッシュにあれば（ヒット）、オリジンへ行かずに返す</div>
+    </div>
+    <div class="down">&darr;</div>
+    <div class="row">
+      <div class="stage"><b>6. オリジン</b><span>ここまでで返らなかったリクエストだけが、自分のサーバーへ転送される。応答は来た道を戻り、キャッシュできるものはエッジに保存される</span></div>
+    </div>
+    <div class="legend"><span><i></i>点線の枠: その段で流れを抜けること（応答を返して終わる・Cloudflare を通らない）</span></div>
+  </div>
+  <p class="note">3 の中の順番は細かく決まっていて、たとえば URL の書き換えは WAF のカスタムルールより先に効く。詳しい順番は Rules と WAF のメモで扱う。</p>
+
+  <h2 id="proxy-status">「プロキシ済み」と「DNS のみ」</h2>
+  <p>DNS レコード（A・AAAA・CNAME）ごとに、プロキシステータス (proxy status) を選ぶ。ダッシュボードではオレンジの雲のアイコンが「プロキシ済み (Proxied)」、灰色の雲のアイコンが「DNS のみ (DNS only)」。上の流れに乗るかどうかは、これで決まる。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>プロキシ済み (Proxied)</th><th>DNS のみ (DNS only)</th></tr></thead>
+      <tbody>
+        <tr><th>DNS の答え</th><td>Cloudflare の IP</td><td>オリジンの IP</td></tr>
+        <tr><th>通る経路</th><td>訪問者 → Cloudflare → オリジン</td><td>訪問者 → オリジン（Cloudflare は名前解決だけ）</td></tr>
+        <tr><th>キャッシュ・WAF・Workers</th><td>効く</td><td>効かない</td></tr>
+        <tr><th>オリジンの IP</th><td>DNS からは見えない</td><td>誰でも引ける</td></tr>
+        <tr><th>向いているもの</th><td>Web サイト・API など HTTP/HTTPS の通信</td><td>メール（MX など）・ドメインの所有確認・HTTP 以外のサービス</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">同じ名前に A・AAAA レコードが複数あり、1 つでもプロキシ済みにしていると、その名前の A・AAAA はすべてプロキシ済みとして扱われる。</p>
+
+  <h2 id="two-connections">接続は 2 本に分かれる</h2>
+  <p>Cloudflare がエッジで受けて取り次ぐので、訪問者からオリジンまでの接続は「訪問者と Cloudflare」「Cloudflare とオリジン」の 2 本に分かれる。2 本目をどう暗号化するかは SSL/TLS の暗号化モード (encryption mode) で決める（Flexible・Full・Full (strict) の違いは SSL/TLS のメモで扱う）。</p>
+  <div class="conn card">
+    <div class="node">訪問者<span>ブラウザ</span></div>
+    <div class="link">接続 1<br>エッジ証明書</div>
+    <div class="node">Cloudflare<span>エッジ</span></div>
+    <div class="link">接続 2<br>暗号化モード次第</div>
+    <div class="node">オリジン<span>自分のサーバー</span></div>
+  </div>
+  <p>接続が分かれるので、オリジンから見るとリクエストの送り元は Cloudflare の IP になる。訪問者の IP は <code>CF-Connecting-IP</code> と <code>X-Forwarded-For</code> のリクエストヘッダーに入っているので、ログや IP での制限にはそちらを使う。</p>
+  <p>オリジンをインターネットに直接さらしたくないときは、Cloudflare Tunnel も使える。オリジン側の <code>cloudflared</code> が Cloudflare へ外向きに接続を張るので、受け付け用のポートを開けなくてよい。</p>
+
+  <h2 id="workers-placement">Workers の 2 つの置き方</h2>
+  <p>4 の Workers は、オリジンの前に立てることも、Worker 自身をオリジンにすることもできる。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>ルート (Routes)</th><th>カスタムドメイン (Custom Domains)</th></tr></thead>
+      <tbody>
+        <tr><th>役割</th><td>既存のオリジンの前で動く</td><td>Worker がオリジンになる</td></tr>
+        <tr><th>DNS</th><td>そのホスト名のプロキシ済みレコードを自分で用意する</td><td>DNS レコードと証明書を Cloudflare が作る</td></tr>
+        <tr><th>向いている場面</th><td>今あるサーバーの手前で認証・書き換えをしたい</td><td>サーバーを持たず Workers だけで動かしたい</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="map">このサイトの地図</h2>
+  <p><a href="roadmap.html">ロードマップ</a>の分野が、流れのどの段の話かの対応。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>流れの段</th><th>扱う分野</th></tr></thead>
+      <tbody>
+        <tr><td>1. DNS・2. エッジ</td><td>ネットワーク（DNS・SSL/TLS）</td></tr>
+        <tr><td>3. ルールとセキュリティ</td><td>ネットワーク（Rules）・セキュリティ（WAF・DDoS・Bot 対策・レート制限）</td></tr>
+        <tr><td>4. Workers</td><td>コンピューティング。Worker から呼ぶストレージ・AI もここにつながる</td></tr>
+        <tr><td>5. キャッシュ</td><td>ネットワーク（キャッシュ）</td></tr>
+        <tr><td>6. オリジン</td><td>ネットワーク（Load Balancing）・ゼロトラスト（Tunnel・Access）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="myths">よくある誤解</h2>
+  <details class="myth"><summary>ネームサーバーを Cloudflare にすれば、サイトは自動で守られる</summary><p>守られるのはプロキシ済みにしたレコードだけ。DNS のみのレコードは DNS の答えがオリジンの IP になり、通信は Cloudflare を通らないので、キャッシュも WAF も効かない。</p></details>
+  <details class="myth"><summary>Cloudflare を通せば、ページは全部キャッシュされる</summary><p>標準でキャッシュするのは画像・CSS・JS などの決まった拡張子だけで、HTML と JSON はキャッシュしない。HTML もキャッシュしたいときはキャッシュルールで指定する。</p></details>
+  <details class="myth"><summary>プロキシしていれば、オリジンのログに訪問者の IP がそのまま残る</summary><p>オリジンに届くリクエストの送り元は Cloudflare の IP になる。訪問者の IP は <code>CF-Connecting-IP</code> などのヘッダーから読む。</p></details>
+  <details class="myth"><summary>プロキシ済みにすれば、SSH やメールもまとめて守られる</summary><p>プロキシが効くのは HTTP/HTTPS の通信で、標準で通すのは 80・443 など決まったポートだけ。メール用のレコードは DNS のみにする。HTTP 以外を守るには Spectrum などの別の仕組みを使う。</p></details>
+
+  <h2 id="sources">参考</h2>
+  <ul class="sources">
+    <li><a href="https://developers.cloudflare.com/fundamentals/concepts/how-cloudflare-works/">How Cloudflare works</a>（リバースプロキシとしての Cloudflare）</li>
+    <li><a href="https://developers.cloudflare.com/data-localization/regional-services/http-requests/">Default HTTP Privacy</a>（データセンターでのリクエストの処理の順）</li>
+    <li><a href="https://developers.cloudflare.com/reference-architecture/architectures/cdn/">Content Delivery Network (CDN) Reference Architecture</a>（エニーキャスト）</li>
+    <li><a href="https://developers.cloudflare.com/dns/proxy-status/">Proxy status</a>・<a href="https://developers.cloudflare.com/learning-paths/prevent-ddos-attacks/baseline/proxy-dns-records/">Proxy DNS records</a>（プロキシ済みと DNS のみ）</li>
+    <li><a href="https://developers.cloudflare.com/ruleset-engine/reference/phases-list/">Phases list</a>・<a href="https://developers.cloudflare.com/waf/troubleshooting/phase-interactions/">Rule phase interactions</a>（ルールとセキュリティの順番）</li>
+    <li><a href="https://developers.cloudflare.com/cache/interaction-cloudflare-products/workers/">Customize cache behavior with Workers</a>（Workers とキャッシュの順）</li>
+    <li><a href="https://developers.cloudflare.com/workers/cache/">Cache (Workers)</a>（Workers Caching）</li>
+    <li><a href="https://developers.cloudflare.com/cache/concepts/default-cache-behavior/">Default cache behavior</a>（標準でキャッシュする拡張子）</li>
+    <li><a href="https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/">Encryption modes</a>（2 本の接続）</li>
+    <li><a href="https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/">Restoring original visitor IPs</a>（<code>CF-Connecting-IP</code>）</li>
+    <li><a href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/">Cloudflare Tunnel</a>（外向きの接続）</li>
+    <li><a href="https://developers.cloudflare.com/workers/best-practices/workers-best-practices/">Workers Best Practices</a>（ルートとカスタムドメイン）</li>
+    <li><a href="https://developers.cloudflare.com/fundamentals/reference/network-ports/">Network ports</a>（プロキシするポート）</li>
+  </ul>
+  <p class="note">2026-12-17 に Cloudflare の公式ドキュメントで確認。</p>
+
+  <footer id="memo-backlink"><a href="index.html">&larr; 一覧に戻る</a></footer>
+</div>
+</body>
+</html>
