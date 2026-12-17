@@ -229,8 +229,8 @@ const { esc, loadJSON } = MemoSite;
 // 未着手のテーマは title・prio・note を書く。alt は別名でも済みにしたいときのファイル名。
 const ROADMAP = [
   { id: 'network', name: 'ネットワーク', note: 'Cloudflare の土台。ほかの分野はこの上に乗る', items: [
-    { file: 'cloudflare-overview.html', title: 'Cloudflare の全体像（エッジとリバースプロキシ）', prio: 'high', note: 'サイト全体の入口。各分野のメモの前提' },
-    { file: 'cf-dns.html', title: 'DNS（権威 DNS・プロキシの橙雲と灰雲）', prio: 'high', note: 'どのサービスも DNS の設定から始まる' },
+    { file: 'cloudflare-overview.html' },
+    { file: 'cf-dns.html', title: 'DNS（権威 DNS・プロキシ済みと DNS のみ）', prio: 'high', note: 'どのサービスも DNS の設定から始まる' },
     { file: 'cf-ssl-tls.html', title: 'SSL/TLS の暗号化モードと証明書', prio: 'high', note: 'Flexible・Full・Full (strict) の違いでつまずきやすい' },
     { file: 'cf-cache.html', title: 'CDN キャッシュとキャッシュルール', prio: 'high', note: '何がいつキャッシュされるか' },
     { file: 'cf-load-balancing.html', title: 'Load Balancing', prio: 'mid', note: 'オリジンの冗長化とヘルスチェック' },
